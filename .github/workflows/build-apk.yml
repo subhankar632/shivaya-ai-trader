@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project and align JVM targets
+      - name: Extract Android project and fix JVM and accessibility event types
         run: |
           unzip -q SHIVAYA-AI-TRADER-Android-Source.zip
           APP_DIR="SHIVAYA-AI-TRADER/app"
@@ -42,6 +42,15 @@ jobs:
           else
             echo "App Gradle build file was not found"
             exit 1
+          fi
+
+          SERVICE="$APP_DIR/src/main/java/com/shivaya/aitrader/FloatingAssistantService.kt"
+          if [ -f "$SERVICE" ] && grep -qE '\\bEvent\\b' "$SERVICE"; then
+            # Android accessibility callbacks use AccessibilityEvent, not Event.
+            sed -i 's/\\bEvent\\b/AccessibilityEvent/g' "$SERVICE"
+            if ! grep -q 'import android.view.accessibility.AccessibilityEvent' "$SERVICE"; then
+              sed -i '/^package .*$/a import android.view.accessibility.AccessibilityEvent' "$SERVICE"
+            fi
           fi
 
       - name: Set up Java
