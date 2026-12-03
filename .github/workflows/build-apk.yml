@@ -9,7 +9,6 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -18,7 +17,6 @@ jobs:
         run: |
           unzip -q SHIVAYA-AI-TRADER-Android-Source.zip
           test -f SHIVAYA-AI-TRADER/app/build.gradle || test -f SHIVAYA-AI-TRADER/app/build.gradle.kts
-          ls -la SHIVAYA-AI-TRADER
 
       - name: Set up Java
         uses: actions/setup-java@v4
@@ -26,17 +24,8 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # GitHub-hosted Ubuntu runners already include the Android SDK.
-      # Avoid the setup-android action, which is the current failing step.
-      - name: Configure preinstalled Android SDK
-        run: |
-          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/platform-tools" >> "$GITHUB_PATH"
-          find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type d -name bin -print 2>/dev/null | head -1 >> "$GITHUB_PATH"
-          test -d "$SDK_ROOT"
-          command -v sdkmanager
+      - name: Configure Android SDK
+        uses: android-actions/setup-android@v3
 
       - name: Install Android SDK packages
         run: |
