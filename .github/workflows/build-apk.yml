@@ -44,13 +44,18 @@ jobs:
             exit 1
           fi
 
-          SERVICE="$APP_DIR/src/main/java/com/shivaya/aitrader/FloatingAssistantService.kt"
-          if [ -f "$SERVICE" ] && grep -qE '\\bEvent\\b' "$SERVICE"; then
-            # Android accessibility callbacks use AccessibilityEvent, not Event.
-            sed -i 's/\\bEvent\\b/AccessibilityEvent/g' "$SERVICE"
-            if ! grep -q 'import android.view.accessibility.AccessibilityEvent' "$SERVICE"; then
+          SERVICE="$(find "$APP_DIR/src/main" -name 'FloatingAssistantService.kt' -print -quit)"
+          if [ -n "$SERVICE" ]; then
+            # Replace the incorrect event type used by Android accessibility callbacks.
+            sed -i 's/\bEvent\b/AccessibilityEvent/g' "$SERVICE"
+            if grep -q 'AccessibilityEvent' "$SERVICE" && ! grep -q 'import android.view.accessibility.AccessibilityEvent' "$SERVICE"; then
               sed -i '/^package .*$/a import android.view.accessibility.AccessibilityEvent' "$SERVICE"
             fi
+            echo "Patched accessibility service: $SERVICE"
+            grep -n 'Event' "$SERVICE" || true
+          else
+            echo "FloatingAssistantService.kt was not found"
+            exit 1
           fi
 
       - name: Set up Java
