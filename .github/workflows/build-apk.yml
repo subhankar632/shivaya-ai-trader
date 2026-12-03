@@ -13,10 +13,18 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: Extract Android project and align JVM targets
         run: |
           unzip -q SHIVAYA-AI-TRADER-Android-Source.zip
           test -f SHIVAYA-AI-TRADER/app/build.gradle || test -f SHIVAYA-AI-TRADER/app/build.gradle.kts
+          cat >> SHIVAYA-AI-TRADER/app/build.gradle.kts <<'EOF'
+
+          // Keep Java bytecode target aligned with the Kotlin JVM 17 target.
+          tasks.withType<org.gradle.api.tasks.compile.JavaCompile>().configureEach {
+              sourceCompatibility = "17"
+              targetCompatibility = "17"
+          }
+          EOF
 
       - name: Set up Java
         uses: actions/setup-java@v4
