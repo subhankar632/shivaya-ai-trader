@@ -64,6 +64,12 @@ jobs:
             exit 1
           fi
 
+      - name: Apply compact draggable floating assistant
+        run: |
+          mkdir -p SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader
+          cp patches/FloatingAssistantService.kt SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/FloatingAssistantService.kt
+          echo "Applied compact draggable overlay source"
+
       - name: Export Android source for assistant patching
         uses: actions/upload-artifact@v4
         with:
