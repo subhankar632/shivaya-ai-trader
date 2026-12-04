@@ -68,6 +68,9 @@ jobs:
         run: |
           mkdir -p SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader
           cp patches/FloatingAssistantService.kt SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/FloatingAssistantService.kt
+          SERVICE="SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/FloatingAssistantService.kt"
+          sed -i 's/root.addView(content)/content?.let { root.addView(it) }/' "$SERVICE"
+          sed -i 's/windowManager?.updateViewLayout(root, layoutParams)/layoutParams?.let { windowManager?.updateViewLayout(root, it) }/' "$SERVICE"
           echo "Applied compact draggable overlay source"
 
       - name: Export Android source for assistant patching
