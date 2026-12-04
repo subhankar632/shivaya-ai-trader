@@ -13,7 +13,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Extract Android project and fix JVM and accessibility event types
+      - name: Extract Android project and fix JVM and usage event types
         run: |
           unzip -q SHIVAYA-AI-TRADER-Android-Source.zip
           APP_DIR="SHIVAYA-AI-TRADER/app"
@@ -45,16 +45,22 @@ jobs:
           fi
 
           SERVICE="$(find "$APP_DIR/src/main" -name 'FloatingAssistantService.kt' -print -quit)"
-          if [ -n "$SERVICE" ]; then
-            # Replace the incorrect event type used by Android accessibility callbacks.
-            sed -i 's/\bEvent\b/AccessibilityEvent/g' "$SERVICE"
-            if grep -q 'AccessibilityEvent' "$SERVICE" && ! grep -q 'import android.view.accessibility.AccessibilityEvent' "$SERVICE"; then
-              sed -i '/^package .*$/a import android.view.accessibility.AccessibilityEvent' "$SERVICE"
-            fi
-            echo "Patched accessibility service: $SERVICE"
-            grep -n 'Event' "$SERVICE" || true
-          else
+          if [ -z "$SERVICE" ]; then
             echo "FloatingAssistantService.kt was not found"
+            exit 1
+          fi
+
+          # Usage-history event objects are UsageEvents.Event, not AccessibilityEvent.
+          sed -i 's/\bEvent\b/AccessibilityEvent/g' "$SERVICE"
+          sed -i 's/UsageStatsManager\.AccessibilityEvent/UsageEvents.Event/g' "$SERVICE"
+          sed -i '/import android.view.accessibility.AccessibilityEvent/d' "$SERVICE"
+          if grep -q 'UsageEvents.Event' "$SERVICE" && ! grep -q 'import android.app.usage.UsageEvents' "$SERVICE"; then
+            sed -i '/^package .*$/a import android.app.usage.UsageEvents' "$SERVICE"
+          fi
+          echo "Patched usage event references in $SERVICE"
+          grep -nE 'UsageEvents|AccessibilityEvent|UsageStatsManager' "$SERVICE" || true
+          if grep -q 'UsageStatsManager.AccessibilityEvent' "$SERVICE"; then
+            echo "Incorrect event type remains after patch"
             exit 1
           fi
 
