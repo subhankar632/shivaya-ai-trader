@@ -28,6 +28,7 @@ class FloatingAssistantService : Service() {
     private var dismissed = false
     private var fetching = false
     private var lastQuoteAt = 0L
+    private var lastAttemptAt = 0L
     private var niftyLabel: TextView? = null
     private var bankLabel: TextView? = null
     private var signalLabel: TextView? = null
@@ -37,7 +38,7 @@ class FloatingAssistantService : Service() {
         override fun run() {
             if (isVisible) {
                 updateAge()
-                if (!fetching && System.currentTimeMillis() - lastQuoteAt >= 15000) refreshQuotes()
+                if (!fetching && System.currentTimeMillis() - lastAttemptAt >= 15000) refreshQuotes()
                 handler.postDelayed(this, 1000)
             }
         }
@@ -91,6 +92,7 @@ class FloatingAssistantService : Service() {
     private fun refreshQuotes() {
         if (fetching) return
         fetching=true
+        lastAttemptAt=System.currentTimeMillis()
         Thread {
             try {
                 val nifty=MarketData.fetch("^NSEI")
