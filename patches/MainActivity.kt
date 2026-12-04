@@ -28,6 +28,7 @@ class MainActivity : Activity() {
     private lateinit var signalText: TextView
     private var fetching = false
     private var lastUpdatedAt = 0L
+    private var lastAttemptAt = 0L
     private var lastStatus = "Waiting for first quote"
     private val poll = object : Runnable {
         override fun run() {
@@ -97,11 +98,12 @@ class MainActivity : Activity() {
     private fun refreshMarket() {
         if (!::feedText.isInitialized || fetching) return
         val now = System.currentTimeMillis()
-        if (lastUpdatedAt > 0 && now - lastUpdatedAt < 15000) {
-            lastStatus = "Next public quote check in ${((15000 - (now-lastUpdatedAt))/1000).coerceAtLeast(0)}s"
+        if (lastAttemptAt > 0 && now - lastAttemptAt < 15000) {
+            lastStatus = "Next public quote check in ${((15000 - (now-lastAttemptAt))/1000).coerceAtLeast(0)}s"
             return
         }
         fetching = true
+        lastAttemptAt = now
         feedText.text = "Refreshing public quotes…"
         Thread {
             try {
