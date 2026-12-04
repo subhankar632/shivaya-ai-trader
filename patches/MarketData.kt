@@ -4,7 +4,6 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
-import kotlin.math.abs
 
 data class MarketQuote(
     val symbol: String,
@@ -28,18 +27,18 @@ object MarketData {
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IllegalStateException("Quote provider returned HTTP $code")
-            val body = connection.inputStream.bufferedReader().use { it.readText() }
-            val root = JSONObject(body)
+            if (code !in 200..299) throw IllegalStateException("Quote provider HTTP $code")
+            val root = JSONObject(connection.inputStream.bufferedReader().use { it.readText() })
             val result = root.getJSONObject("chart").getJSONArray("result").getJSONObject(0)
             val meta = result.getJSONObject("meta")
             val price = meta.optDouble("regularMarketPrice", Double.NaN)
-            if (price.isNaN() || price <= 0.0) throw IllegalStateException("No current quote returned")
-            val previous = meta.optDouble("chartPreviousClose",
-                meta.optDouble("previousClose", price))
+            if (price.isNaN() || price <= 0.0) throw IllegalStateException("No quote returned")
+            val previous = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", price))
             val change = if (previous > 0) ((price - previous) / previous) * 100.0 else 0.0
-            val closes = result.getJSONObject("indicators").getJSONArray("quote")
-                .getJSONObject(0).getJSONArray("close")
+            val quote = result.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0)
+            val closes = quote.getJSONArray("close)
+            val highs = quote.optJSONArray("high")
+            val lows = quote.optJSONArray("low")
             val values = mutableListOf<Double>()
             for (i in 0 until closes.length()) {
                 if (!closes.isNull(i)) {
@@ -50,14 +49,20 @@ object MarketData {
             val ema9 = ema(values, 9)
             val ema21 = ema(values, 21)
             val rsi = rsi(values, 14)
+            val macd = ema(values, 12) - ema(values, 26)
+            val signalLine = emaMacd(values)
+            val momentum = if (values.size >= 4) values.last() - values[values.size - 4] else 0.0
+            val alignedBull = values.size >= 27 && price > ema9 && ema9 > ema21 &&
+                rsi in 52.0..68.0 && macd > signalLine && momentum > 0
+            val alignedBear = values.size >= 27 && price < ema9 && ema9 < ema21 &&
+                rsi in 32.0..48.0 && macd < signalLine && momentum < 0
             val bias = when {
-                values.size >= 22 && price > ema9 && ema9 > ema21 && rsi in 50.0..70.0 -> "BULLISH BIAS"
-                values.size >= 22 && price < ema9 && ema9 < ema21 && rsi in 30.0..50.0 -> "BEARISH BIAS"
-                else -> "NEUTRAL / WAIT"
+                alignedBull -> "BULLISH SETUP WATCH"
+                alignedBear -> "BEARISH SETUP WATCH"
+                else -> "NO CONFIRMED SETUP"
             }
-            val detail = "EMA9 ${fmt(ema9)}  •  EMA21 ${fmt(ema21)}  •  RSI ${fmt(rsi)}"
-            val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault())
-                .format(java.util.Date())
+            val detail = "EMA9 ${fmt(ema9)} | EMA21 ${fmt(ema21)} | RSI ${fmt(rsi)} | MACD ${if(macd >= signalLine) "positive" else "negative"}"
+            val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
             return MarketQuote(symbol, price, change, bias, detail, stamp)
         } finally {
             connection.disconnect()
@@ -66,10 +71,20 @@ object MarketData {
 
     private fun ema(values: List<Double>, period: Int): Double {
         if (values.isEmpty()) return 0.0
+        val seedCount = minOf(period, values.size)
+        var value = values.take(seedCount).average()
         val alpha = 2.0 / (period + 1.0)
-        var value = values.take(period).average()
-        for (i in period until values.size) value = values[i] * alpha + value * (1.0 - alpha)
+        for (i in seedCount until values.size) value = values[i] * alpha + value * (1.0 - alpha)
         return value
+    }
+
+    private fun emaMacd(values: List<Double>): Double {
+        if (values.size < 27) return 0.0
+        val macdValues = (26 until values.size).map { i ->
+            val slice = values.take(i + 1)
+            ema(slice, 12) - ema(slice, 26)
+        }
+        return ema(macdValues, 9)
     }
 
     private fun rsi(values: List<Double>, period: Int): Double {
