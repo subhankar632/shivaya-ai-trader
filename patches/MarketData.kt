@@ -36,7 +36,7 @@ object MarketData {
             val previous = meta.optDouble("chartPreviousClose", meta.optDouble("previousClose", price))
             val change = if (previous > 0) ((price - previous) / previous) * 100.0 else 0.0
             val quote = result.getJSONObject("indicators").getJSONArray("quote").getJSONObject(0)
-            val closes = quote.getJSONArray("close)
+            val closes = quote.getJSONArray("close")
             val highs = quote.optJSONArray("high")
             val lows = quote.optJSONArray("low")
             val values = mutableListOf<Double>()
