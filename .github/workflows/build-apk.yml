@@ -70,6 +70,7 @@ jobs:
           cp patches/FloatingAssistantService.kt SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/FloatingAssistantService.kt
           cp patches/MainActivity.kt SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/MainActivity.kt
           cp patches/MarketData.kt SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/MarketData.kt
+          cp patches/NewsData.kt SHIVAYA-AI-TRADER/app/src/main/java/com/shivaya/aitrader/NewsData.kt
           echo "Applied immediate floating panel, dashboard, and free public quote source"
 
       - name: Export Android source for assistant patching
