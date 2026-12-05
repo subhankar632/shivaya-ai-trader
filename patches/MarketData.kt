@@ -11,7 +11,8 @@ data class MarketQuote(
     val changePercent: Double,
     val bias: String,
     val detail: String,
-    val updated: String
+    val updated: String,
+    val history: List<Double>
 )
 
 object MarketData {
@@ -63,7 +64,7 @@ object MarketData {
             }
             val detail = "EMA9 ${fmt(ema9)} | EMA21 ${fmt(ema21)} | RSI ${fmt(rsi)} | MACD ${if(macd >= signalLine) "positive" else "negative"}"
             val stamp = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.getDefault()).format(java.util.Date())
-            return MarketQuote(symbol, price, change, bias, detail, stamp)
+            return MarketQuote(symbol, price, change, bias, detail, stamp, values.takeLast(90))
         } finally {
             connection.disconnect()
         }
