@@ -31,7 +31,18 @@ def get_market(symbol):
     raw = json.loads(fetch_url(YAHOO.format(urllib.parse.quote(symbol, safe=""))))
     result = raw["chart"]["result"][0]
     quote = result["indicators"]["quote"][0]
-    closes = [float(x) for x in (quote.get("close") or []) if x is not None]
+    raw_close = quote.get("close") or []
+    closes = [float(x) for x in raw_close if x is not None]
+    def clean_series(name):
+        values = quote.get(name) or []
+        return [float(x) if x is not None else None for x in values]
+    opens, highs, lows = clean_series("open"), clean_series("high"), clean_series("low")
+    volumes = clean_series("volume")
+    candles = []
+    for i in range(min(len(raw_close), len(opens), len(highs), len(lows))):
+        if all(v is not None for v in (opens[i], highs[i], lows[i], raw_close[i])):
+            candles.append({"open": opens[i], "high": highs[i], "low": lows[i], "close": float(raw_close[i]),
+                            "volume": volumes[i] if i < len(volumes) and volumes[i] is not None else 0})
     timestamps = [int(x) for x in (result.get("timestamp") or [])]
     if not closes:
         raise ValueError("No recent candles returned by market-data source")
@@ -40,7 +51,7 @@ def get_market(symbol):
     prev = float(meta.get("chartPreviousClose") or meta.get("previousClose") or closes[0])
     change = price - prev
     pct = (change / prev * 100) if prev else 0.0
-    return {"price": price, "change": change, "pct": pct, "closes": closes,
+    return {"price": price, "change": change, "pct": pct, "closes": closes, "candles": candles,
             "timestamp": timestamps[-1] if timestamps else int(time.time()),
             "currency": meta.get("currency", "INR")}
 
@@ -85,6 +96,50 @@ def analyse(closes):
             "momentum": momentum, "signal": signal, "bias": bias,
             "confidence": confidence}
 
+def detect_chart_patterns(candles):
+    """Conservative OHLC pattern checks; descriptive context, not trade certainty."""
+    if len(candles) < 20:
+        return ["Not enough OHLC candles for pattern analysis."]
+    recent = candles[-60:]
+    highs = [c["high"] for c in recent]
+    lows = [c["low"] for c in recent]
+    closes = [c["close"] for c in recent]
+    last = recent[-1]
+    patterns = []
+    peaks, troughs = [], []
+    for i in range(2, len(recent)-2):
+        if highs[i] >= max(highs[i-2:i+3]) and (not peaks or i-peaks[-1] >= 3):
+            peaks.append(i)
+        if lows[i] <= min(lows[i-2:i+3]) and (not troughs or i-troughs[-1] >= 3):
+            troughs.append(i)
+    span = max(highs)-min(lows) or 1
+    tolerance = span * 0.10
+    if len(peaks) >= 2 and abs(highs[peaks[-1]]-highs[peaks[-2]]) <= tolerance:
+        patterns.append("Possible double-top / resistance retest")
+    if len(troughs) >= 2 and abs(lows[troughs[-1]]-lows[troughs[-2]]) <= tolerance:
+        patterns.append("Possible double-bottom / support retest")
+    if len(peaks) >= 3 and highs[peaks[-1]] < highs[peaks[-2]] < highs[peaks[-3]]:
+        patterns.append("Lower highs — descending resistance")
+    if len(troughs) >= 3 and lows[troughs[-1]] > lows[troughs[-2]] > lows[troughs[-3]]:
+        patterns.append("Higher lows — rising support")
+    body = abs(last["close"]-last["open"])
+    candle_range = max(last["high"]-last["low"], 1e-9)
+    upper = last["high"]-max(last["open"], last["close"])
+    lower = min(last["open"], last["close"])-last["low"]
+    if body/candle_range < 0.12:
+        patterns.append("Doji-like candle — indecision")
+    elif lower > body*2 and upper < body:
+        patterns.append("Hammer-like candle — possible bullish rejection")
+    elif upper > body*2 and lower < body:
+        patterns.append("Shooting-star-like candle — possible bearish rejection")
+    if closes[-1] > max(highs[-10:-1]):
+        patterns.append("Short-term upside breakout attempt")
+    elif closes[-1] < min(lows[-10:-1]):
+        patterns.append("Short-term downside breakdown attempt")
+    patterns.append(f"20-candle range: support ~{min(lows[-20:]):,.2f} | resistance ~{max(highs[-20:]):,.2f}")
+    return patterns[:6] or ["No clear classical pattern detected"]
+
+
 def get_news():
     queries = ["NIFTY 50 Indian stock market", "BANK NIFTY RBI Indian economy"]
     items = []
@@ -118,7 +173,7 @@ class ShivayaApp:
         self.screen_scan_enabled = False
         self.screen_scan_busy = False
         self.last_screen_scan_at = 0
-        self.last_screen_text = "Screen scanning is OFF. Turn it on only while Groww is visible."
+        self.last_screen_text = "Screen scanning is OFF. Turn it on while any broker/trading chart is visible."
         self._configure_ocr()
         self._build()
         if self.screen_scan_enabled and not self.screen_scan_busy and time.time() - self.last_screen_scan_at >= 5:
@@ -148,7 +203,7 @@ class ShivayaApp:
         self.refresh_btn.pack(side="left")
         tk.Button(actions, text="FLOATING MODE", command=self.toggle_float,
                   bg="#24344e", fg="white", relief="flat", padx=14, pady=8).pack(side="left", padx=8)
-        tk.Button(actions, text="SCAN GROWW NOW", command=self.scan_screen_now,
+        tk.Button(actions, text="SCAN TRADING SCREEN", command=self.scan_screen_now,
                   bg="#0f766e", fg="white", relief="flat", padx=14, pady=8).pack(side="left", padx=8)
         self.scan_toggle_btn = tk.Button(actions, text="AUTO SCREEN SCAN: OFF", command=self.toggle_screen_scan,
                   bg="#334155", fg="white", relief="flat", padx=14, pady=8)
@@ -182,7 +237,7 @@ class ShivayaApp:
         right.pack(side="right", fill="both", expand=True, padx=(6,0))
         right.pack_propagate(False)
         self.label(right, "MARKET NEWS HEADLINES", 12, "#ffffff", True).pack(anchor="w")
-        self.label(right, "GROWW SCREEN ANALYSIS (LOCAL OCR)", 10, "#38bdf8", True).pack(anchor="w", pady=(10,2))
+        self.label(right, "BROKER-AGNOSTIC SCREEN ANALYSIS (LOCAL OCR)", 10, "#38bdf8", True).pack(anchor="w", pady=(10,2))
         self.screen_text = tk.Text(right, height=9, bg="#0e192b", fg="#dbe5f5", relief="flat",
                                    font=("Consolas", 9), wrap="word", padx=5, pady=5)
         self.screen_text.pack(fill="x")
@@ -193,7 +248,7 @@ class ShivayaApp:
         self.news_text.pack(fill="both", expand=True)
         footer = tk.Frame(self.root, bg="#111c30", padx=14, pady=10)
         footer.pack(fill="x")
-        self.label(footer, "Educational signals only • Public index feed may be delayed • No option-chain/premium feed • Not financial advice",
+        self.label(footer, "Educational signals only • Public index feed may be delayed • Screen OCR is not full visual AI • Not financial advice",
                    9, "#9fb1ca").pack(anchor="w")
 
     def refresh(self):
@@ -273,7 +328,10 @@ class ShivayaApp:
             self.metrics.insert("end", f"{key}: {a['bias']}  |  {a['signal']}\n")
             self.metrics.insert("end", f"  EMA 9: {a['ema9']:.2f}    EMA 21: {a['ema21']:.2f}\n")
             self.metrics.insert("end", f"  RSI 14: {a['rsi']:.1f}    MACD: {a['macd']:.2f}\n")
-            self.metrics.insert("end", f"  Momentum: {a['momentum']:+.3f}%  |  Model score: {a['confidence']} (heuristic)\n\n")
+            self.metrics.insert("end", f"  Momentum: {a['momentum']:+.3f}%  |  Model score: {a['confidence']} (heuristic)\n")
+            for pattern in detect_chart_patterns(self.data[key].get("candles", [])):
+                self.metrics.insert("end", f"  Chart: {pattern}\n")
+            self.metrics.insert("end", "\n")
 
     def _draw_chart(self):
         c = self.chart
@@ -332,7 +390,7 @@ class ShivayaApp:
         self.screen_scan_enabled = not self.screen_scan_enabled
         if self.screen_scan_enabled:
             self.scan_toggle_btn.configure(text="AUTO SCREEN SCAN: ON", bg="#b45309")
-            self.last_screen_text = "Automatic local screen scan enabled. Keep Groww visible on your primary monitor."
+            self.last_screen_text = "Automatic local screen scan enabled. Keep your broker/trading chart visible on your primary monitor."
             self.screen_text.delete("1.0", "end")
             self.screen_text.insert("end", self.last_screen_text)
             self.scan_screen_now()
@@ -363,9 +421,9 @@ class ShivayaApp:
                 result = "No readable text detected. Make Groww visible, zoom in, and try again."
             else:
                 # Highlight likely option-chain / quote rows without inventing values.
-                keys = ("call", "put", "ce", "pe", "ltp", "strike", "nifty", "oi", "volume", "change")
+                keys = ("call", "put", "ce", "pe", "ltp", "strike", "nifty", "oi", "volume", "change", "angel", "groww", "buy", "sell", "price", "chart", "bank")
                 relevant = [line for line in lines if any(k in line.lower() for k in keys)]
-                result = "LOCAL OCR — extracted screen text (verify values visually):\n"
+                result = "LOCAL OCR — broker-independent screen text (verify values visually):\n"
                 result += "\n".join(relevant[:35] if relevant else lines[:35])
                 if len(lines) > 35:
                     result += f"\n\n… plus {len(lines)-35} more detected lines."
