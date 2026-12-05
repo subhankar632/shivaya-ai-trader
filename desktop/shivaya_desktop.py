@@ -117,10 +117,11 @@ class ShivayaApp:
         self.floating = False
         self.screen_scan_enabled = False
         self.screen_scan_busy = False
+        self.last_screen_scan_at = 0
         self.last_screen_text = "Screen scanning is OFF. Turn it on only while Groww is visible."
         self._configure_ocr()
         self._build()
-        if self.screen_scan_enabled and not self.screen_scan_busy:
+        if self.screen_scan_enabled and not self.screen_scan_busy and time.time() - self.last_screen_scan_at >= 5:
             self.scan_screen_now()
         self.root.after(1000, self._clock)
         self.root.after(300, self._poll)
@@ -345,6 +346,7 @@ class ShivayaApp:
         if self.screen_scan_busy:
             return
         self.screen_scan_busy = True
+        self.last_screen_scan_at = time.time()
         self.screen_text.delete("1.0", "end")
         self.screen_text.insert("end", "Capturing primary monitor and reading visible text locally…")
         threading.Thread(target=self._screen_scan_worker, daemon=True).start()
