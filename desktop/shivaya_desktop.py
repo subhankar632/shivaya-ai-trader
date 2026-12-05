@@ -1,4 +1,6 @@
 import json
+import os
+import sys
 import math
 import queue
 import threading
@@ -9,6 +11,10 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 import tkinter as tk
 from tkinter import ttk
+
+import mss
+import pytesseract
+from PIL import Image
 
 APP_NAME = "SHIVAYA AI TRADER DESKTOP"
 REFRESH_SECONDS = 15
@@ -109,7 +115,13 @@ class ShivayaApp:
         self.busy = False
         self.events = queue.Queue()
         self.floating = False
+        self.screen_scan_enabled = False
+        self.screen_scan_busy = False
+        self.last_screen_text = "Screen scanning is OFF. Turn it on only while Groww is visible."
+        self._configure_ocr()
         self._build()
+        if self.screen_scan_enabled and not self.screen_scan_busy:
+            self.scan_screen_now()
         self.root.after(1000, self._clock)
         self.root.after(300, self._poll)
         self.refresh()
@@ -135,6 +147,11 @@ class ShivayaApp:
         self.refresh_btn.pack(side="left")
         tk.Button(actions, text="FLOATING MODE", command=self.toggle_float,
                   bg="#24344e", fg="white", relief="flat", padx=14, pady=8).pack(side="left", padx=8)
+        tk.Button(actions, text="SCAN GROWW NOW", command=self.scan_screen_now,
+                  bg="#0f766e", fg="white", relief="flat", padx=14, pady=8).pack(side="left", padx=8)
+        self.scan_toggle_btn = tk.Button(actions, text="AUTO SCREEN SCAN: OFF", command=self.toggle_screen_scan,
+                  bg="#334155", fg="white", relief="flat", padx=14, pady=8)
+        self.scan_toggle_btn.pack(side="left", padx=4)
         self.age_label = self.label(actions, "Waiting for first update", 10, "#9fb1ca")
         self.age_label.pack(side="right")
         cards = tk.Frame(self.root, bg="#0b1220", padx=14)
@@ -164,6 +181,12 @@ class ShivayaApp:
         right.pack(side="right", fill="both", expand=True, padx=(6,0))
         right.pack_propagate(False)
         self.label(right, "MARKET NEWS HEADLINES", 12, "#ffffff", True).pack(anchor="w")
+        self.label(right, "GROWW SCREEN ANALYSIS (LOCAL OCR)", 10, "#38bdf8", True).pack(anchor="w", pady=(10,2))
+        self.screen_text = tk.Text(right, height=9, bg="#0e192b", fg="#dbe5f5", relief="flat",
+                                   font=("Consolas", 9), wrap="word", padx=5, pady=5)
+        self.screen_text.pack(fill="x")
+        self.screen_text.insert("end", self.last_screen_text)
+        self.label(right, "MARKET NEWS HEADLINES", 12, "#ffffff", True).pack(anchor="w", pady=(10,0))
         self.news_text = tk.Text(right, bg="#142238", fg="#dbe5f5", relief="flat",
                                  font=("Segoe UI", 10), wrap="word", padx=4, pady=8)
         self.news_text.pack(fill="both", expand=True)
@@ -212,6 +235,11 @@ class ShivayaApp:
                 elif event[0] == "news":
                     self.news = event[1]
                     self._render_news()
+                elif event[0] == "screen":
+                    self.screen_scan_busy = False
+                    self.last_screen_text = event[1]
+                    self.screen_text.delete("1.0", "end")
+                    self.screen_text.insert("end", self.last_screen_text)
         except queue.Empty:
             pass
         self.root.after(300, self._poll)
@@ -289,6 +317,60 @@ class ShivayaApp:
         else:
             self.age_label.configure(text="Waiting for market data…")
         self.root.after(1000, self._clock)
+
+    def _configure_ocr(self):
+        # Tesseract and English language data are bundled into the Windows executable.
+        base = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
+        tess_dir = os.path.join(base, "tesseract")
+        exe = os.path.join(tess_dir, "tesseract.exe")
+        if os.path.exists(exe):
+            pytesseract.pytesseract.tesseract_cmd = exe
+            os.environ["TESSDATA_PREFIX"] = os.path.join(tess_dir, "tessdata")
+
+    def toggle_screen_scan(self):
+        self.screen_scan_enabled = not self.screen_scan_enabled
+        if self.screen_scan_enabled:
+            self.scan_toggle_btn.configure(text="AUTO SCREEN SCAN: ON", bg="#b45309")
+            self.last_screen_text = "Automatic local screen scan enabled. Keep Groww visible on your primary monitor."
+            self.screen_text.delete("1.0", "end")
+            self.screen_text.insert("end", self.last_screen_text)
+            self.scan_screen_now()
+        else:
+            self.scan_toggle_btn.configure(text="AUTO SCREEN SCAN: OFF", bg="#334155")
+            self.last_screen_text = "Screen scanning is OFF."
+            self.screen_text.delete("1.0", "end")
+            self.screen_text.insert("end", self.last_screen_text)
+
+    def scan_screen_now(self):
+        if self.screen_scan_busy:
+            return
+        self.screen_scan_busy = True
+        self.screen_text.delete("1.0", "end")
+        self.screen_text.insert("end", "Capturing primary monitor and reading visible text locally…")
+        threading.Thread(target=self._screen_scan_worker, daemon=True).start()
+
+    def _screen_scan_worker(self):
+        try:
+            with mss.mss() as sct:
+                monitor = sct.monitors[1]  # primary display only
+                shot = sct.grab(monitor)
+                image = Image.frombytes("RGB", shot.size, shot.rgb)
+            text = pytesseract.image_to_string(image, lang="eng", config="--psm 6")
+            lines = [line.strip() for line in text.splitlines() if line.strip()]
+            if not lines:
+                result = "No readable text detected. Make Groww visible, zoom in, and try again."
+            else:
+                # Highlight likely option-chain / quote rows without inventing values.
+                keys = ("call", "put", "ce", "pe", "ltp", "strike", "nifty", "oi", "volume", "change")
+                relevant = [line for line in lines if any(k in line.lower() for k in keys)]
+                result = "LOCAL OCR — extracted screen text (verify values visually):\n"
+                result += "\n".join(relevant[:35] if relevant else lines[:35])
+                if len(lines) > 35:
+                    result += f"\n\n… plus {len(lines)-35} more detected lines."
+            self.events.put(("screen", result, None))
+        except Exception as exc:
+            self.events.put(("screen", "Screen scan failed: " + str(exc) +
+                             "\nCheck that OCR components are bundled and try again.", None))
 
     def toggle_float(self):
         self.floating = not self.floating
