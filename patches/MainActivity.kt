@@ -224,7 +224,7 @@ class MainActivity : Activity() {
         } catch (e: Exception) { feedText.text = "Could not start assistant: ${e.message ?: "check permissions"}" }
     }
 
-    private inner class PriceChartView : View(this) {
+    private inner class PriceChartView : View(this@MainActivity) {
         private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = green; strokeWidth = dp(2).toFloat(); style = Paint.Style.STROKE }
         private val grid = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(52, 75, 63); strokeWidth = dp(1).toFloat() }
         private val caption = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = muted; textSize = dp(10).toFloat() }
